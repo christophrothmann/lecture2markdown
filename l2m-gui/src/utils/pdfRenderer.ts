@@ -1,7 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { invoke } from '@tauri-apps/api/core';
-import { classifySlideContent } from './slideClassifier';
+import {
+  classifySlideContent,
+  computeRenderTargetWidth,
+  getSlideRenderProfile,
+  type SlideRenderProfile,
+} from './slideClassifier';
 
 // Configure offline worker bundled by Vite
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -120,17 +125,21 @@ export async function renderSlideToDataUrl(
   quality: number = 0.82
 ): Promise<string> {
   const page = await doc.getPage(pageNumber);
-  return renderPageToDataUrl(page, format, quality);
+  return renderPageToDataUrl(page, format, {
+    maxWidth: 1600,
+    scaleMultiplier: 1.5,
+    quality,
+  });
 }
 
 async function renderPageToDataUrl(
   page: pdfjsLib.PDFPageProxy,
   format: 'image/jpeg' | 'image/webp' | 'image/png',
-  quality: number
+  profile: SlideRenderProfile
 ): Promise<string> {
   const baseViewport = page.getViewport({ scale: 1.0 });
 
-  const targetWidth = Math.min(1600, Math.max(800, baseViewport.width * 1.5));
+  const targetWidth = computeRenderTargetWidth(baseViewport.width, profile);
   const scale = targetWidth / baseViewport.width;
   const viewport = page.getViewport({ scale });
 
@@ -146,7 +155,7 @@ async function renderPageToDataUrl(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   await page.render({ canvasContext: ctx, canvas, viewport }).promise;
-  const dataUrl = canvas.toDataURL(format, quality);
+  const dataUrl = canvas.toDataURL(format, profile.quality);
   // Explicitly free GPU backing store immediately
   canvas.width = 0;
   canvas.height = 0;
@@ -194,6 +203,17 @@ async function classifyPdfPage(page: pdfjsLib.PDFPageProxy): Promise<boolean> {
   }
 }
 
+async function renderClassifiedSlideWebp(
+  page: pdfjsLib.PDFPageProxy
+): Promise<{ webpBase64: string; isVisual: boolean }> {
+  const isVisual = await classifyPdfPage(page);
+  const profile = getSlideRenderProfile(isVisual);
+  const dataUrl = await renderPageToDataUrl(page, 'image/webp', profile);
+  const commaIdx = dataUrl.indexOf(',');
+  const webpBase64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  return { webpBase64, isVisual };
+}
+
 /**
  * Extracts and renders all slides from a PDF as base64 WebP images (100% Zero-Config client-side).
  */
@@ -213,16 +233,11 @@ export async function extractPdfSlidesWebp(
 
   for (let pageNum = sPage; pageNum <= ePage; pageNum++) {
     const page = await doc.getPage(pageNum);
-    const [dataUrl, isVisual] = await Promise.all([
-      renderPageToDataUrl(page, 'image/webp', 0.82),
-      classifyPdfPage(page),
-    ]);
-    const commaIdx = dataUrl.indexOf(',');
-    const base64Data = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+    const { webpBase64, isVisual } = await renderClassifiedSlideWebp(page);
 
     slides.push({
       page_number: pageNum,
-      webp_base64: base64Data,
+      webp_base64: webpBase64,
       is_visual: isVisual,
     });
     done++;
@@ -280,18 +295,12 @@ export async function streamTranscribePdfSlides(
       const pageNum = pageNumbers[nextIdx++];
       try {
         const page = await doc.getPage(pageNum);
-        const [dataUrl, isVisual] = await Promise.all([
-          renderPageToDataUrl(page, 'image/webp', 0.82),
-          classifyPdfPage(page),
-        ]);
+        const { webpBase64, isVisual } = await renderClassifiedSlideWebp(page);
         if (aborted) return;
-
-        const commaIdx = dataUrl.indexOf(',');
-        const base64Data = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl;
 
         // 2. Transcribe slide immediately via native Rust handler
         const result = await invoke<SingleSlideResult>('transcribe_single_slide_native', {
-          slide: { page_number: pageNum, webp_base64: base64Data, is_visual: isVisual },
+          slide: { page_number: pageNum, webp_base64: webpBase64, is_visual: isVisual },
           provider,
           apiKey,
         });

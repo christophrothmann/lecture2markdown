@@ -24,3 +24,33 @@ export function classifySlideContent({
     shadingCount > 0
   );
 }
+
+export interface SlideRenderProfile {
+  maxWidth: number;
+  scaleMultiplier: number;
+  quality: number;
+}
+
+export const SLIDE_RENDER_PROFILES: Record<'visual' | 'text', SlideRenderProfile> = {
+  visual: {
+    maxWidth: 2048,
+    scaleMultiplier: 2.0,
+    quality: 0.92,
+  },
+  text: {
+    maxWidth: 1200,
+    scaleMultiplier: 1.5,
+    quality: 0.78,
+  },
+};
+
+export function getSlideRenderProfile(isVisual: boolean): SlideRenderProfile {
+  return isVisual ? SLIDE_RENDER_PROFILES.visual : SLIDE_RENDER_PROFILES.text;
+}
+
+export function computeRenderTargetWidth(
+  baseWidth: number,
+  profile: Pick<SlideRenderProfile, 'maxWidth' | 'scaleMultiplier'>
+): number {
+  return Math.min(profile.maxWidth, Math.max(800, baseWidth * profile.scaleMultiplier));
+}
