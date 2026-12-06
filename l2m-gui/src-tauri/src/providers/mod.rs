@@ -2,6 +2,7 @@ pub mod openai;
 pub mod gemini;
 pub mod claude;
 pub mod mistral;
+pub mod markdown;
 
 use async_trait::async_trait;
 use regex::Regex;
@@ -72,7 +73,7 @@ pub fn sanitize_markdown_output(markdown_text: &str) -> String {
         }
     }
 
-    cleaned
+    markdown::postprocess_markdown(&cleaned)
 }
 
 #[async_trait]
