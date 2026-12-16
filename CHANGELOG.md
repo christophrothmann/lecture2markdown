@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.6.9] - 2026-12-16 "adaptive-rendering-and-markdown-postprocessing"
+
+### Added & Improved
+- **🖼️ Adaptive Slide Rendering & WebP Compression (`slideClassifier.ts`, `pdfRenderer.ts`)**:
+  - Added slide-type render profiles (`SLIDE_RENDER_PROFILES`) so visual slides (diagrams, images, complex vectors, formulas) render at up to `2048px` (`2.0x`, WebP quality `0.92`) while text-only slides render at up to `1200px` (`1.5x`, WebP quality `0.78`).
+  - Classified slides prior to rendering via `renderClassifiedSlideWebp` to reduce payload size and latency on text-only slides without sacrificing formula/diagram clarity.
+- **🧹 Structural Markdown Post-Processing (`providers/markdown.rs`, `providers/mod.rs`)**:
+  - Added deterministic post-processing inside `sanitize_markdown_output` for all providers: closes unbalanced code fences, quotes unquoted Mermaid node labels containing parentheses, normalizes `\(...\)` / `\[...\]` LaTeX delimiters to `$...$` / `$$...$$` outside code blocks, demotes `#`/`##` headings under `## [Folie X]`, and ensures blank lines around code fences, display math blocks, and tables.
+
 ## [1.6.8] - 2026-11-26 "split-view-pdf-rendering-fix"
 
 ### Fixed
